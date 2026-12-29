@@ -23,6 +23,28 @@ jobs:
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
+      - name: Prepare a metadata-free portrait
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+          // The original is a JPEG despite its filename. Preserve the image stream and ICC profile.
+          const bytes = fs.readFileSync("about/avatar.png");
+          if (bytes.readUInt16BE(0) !== 0xffd8) throw Error("Expected a JPEG portrait");
+          const parts = [bytes.subarray(0, 2)];
+          let pos = 2;
+          while (bytes.readUInt16BE(pos) !== 0xffda) {
+            const marker = bytes.readUInt16BE(pos);
+            const end = pos + 2 + bytes.readUInt16BE(pos + 2);
+            if (marker < 0xff00 || end < pos + 4 || end > bytes.length) throw Error("Invalid JPEG");
+            const app = marker >= 0xffe0 && marker <= 0xffef;
+            const icc = marker === 0xffe2 && bytes.toString("ascii", pos + 4, pos + 15) === "ICC_PROFILE";
+            if ((!app && marker !== 0xfffe) || icc) parts.push(bytes.subarray(pos, end));
+            pos = end;
+          }
+          const portrait = Buffer.concat([...parts, bytes.subarray(pos)]);
+          if (portrait.includes("Exif") || portrait.includes("xap/1.0")) throw Error("Unexpected metadata");
+          fs.writeFileSync("about/portrait.jpg", portrait);
+          NODE
       - name: Rebase and check the exported Hexo site
         shell: python
         env:
@@ -34,7 +56,7 @@ jobs:
 
           site = Path("_site")
           shutil.copytree(".", site, ignore=shutil.ignore_patterns(".*", "_site", "CNAME"))
-          # Keep the retired About photo out of the published site.
+          # Only publish the processed copy.
           (site / "about" / "avatar.png").unlink(missing_ok=True)
           base = os.environ["SITE_URL"].rstrip("/")
           root = urlsplit(base).path + "/"
