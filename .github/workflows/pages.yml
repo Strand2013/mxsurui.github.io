@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
@@ -20,6 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The user site and the old project URLs share this source tree.
+          repository: Strand2013/mxsurui.github.io
+          ref: master
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         id: pages
@@ -66,7 +70,7 @@ jobs:
               # Hexo emitted origin-relative metadata and an old project path.
               url = base + "/" + page.relative_to(site).as_posix().removesuffix("index.html")
               html = re.sub(r'(<link rel="canonical" href|<meta property="og:url" content)="[^"]*"', rf'\1="{url}"', html)
-              html = html.replace("/RaySue.github.io/", root)
+              html = html.replace("/RaySue.github.io/", root).replace("/mxsurui.github.io/", root)
               html = html.replace(root + "images/logo.svg", root + "images/back/logo.svg")
               html = html.replace("/ConvNets/img3.png", "/ConvNets/Img3.png")
               html = re.sub(r'href="' + re.escape(root) + r'([^"/]+@[^"/]+)"', r'href="mailto:\1"', html)
