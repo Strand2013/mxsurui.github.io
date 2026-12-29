@@ -34,6 +34,8 @@ jobs:
 
           site = Path("_site")
           shutil.copytree(".", site, ignore=shutil.ignore_patterns(".*", "_site", "CNAME"))
+          # Keep the retired About photo out of the published site.
+          (site / "about" / "avatar.png").unlink(missing_ok=True)
           base = os.environ["SITE_URL"].rstrip("/")
           root = urlsplit(base).path + "/"
           pages = list(site.rglob("index.html"))
