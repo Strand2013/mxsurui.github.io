@@ -1267,6 +1267,25 @@ pre .javascript .function {
     margin-right: 0px;
     padding: 0;
   }
+  /* Scroll wide equations inside the post without widening the page. */
+  .post-body .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.4em;
+  }
+  .post-body .katex-display > .katex {
+    width: max-content;
+    min-width: 100%;
+    text-align: center;
+  }
+  .post-body :not(.katex-display) > .katex {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: middle;
+    padding-block: 0.25em;
+  }
 }
 @media (min-width: 992px) {
   .posts-expand .post-body {
