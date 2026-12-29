@@ -56,14 +56,16 @@ jobs:
         run: |
           import os, re, shutil
           from pathlib import Path
-          from urllib.parse import urlsplit, unquote
+          from urllib.parse import quote, urlsplit, unquote
 
           site = Path("_site")
           shutil.copytree(".", site, ignore=shutil.ignore_patterns(".*", "_site", "CNAME"))
           # Only publish the processed copy.
           (site / "about" / "avatar.png").unlink(missing_ok=True)
-          base = os.environ["SITE_URL"].rstrip("/")
-          root = urlsplit(base).path + "/"
+          published = urlsplit(os.environ["SITE_URL"])
+          base = f"{published.scheme}://{published.netloc}"
+          legacy = published.path.rstrip("/") == "/mxsurui.github.io"
+          root = "/"
           pages = list(site.rglob("index.html"))
           for page in pages:
               html = page.read_text(encoding="utf-8")
@@ -107,6 +109,21 @@ jobs:
                       target = target / "index.html"
                   if not target.is_file():
                       raise FileNotFoundError(f"{page}: {link}")
+              if legacy:
+                  # The previous home page forwarded to the project URL. Avoid loops
+                  # for visitors who still have that forwarding page cached.
+                  if page == site / "index.html":
+                      script = '<script>history.replaceState(null, "", "/" + location.search + location.hash)</script>'
+                      html = html.replace("<head>", "<head>" + script, 1)
+                  else:
+                      dest = quote(urlsplit(url).path)
+                      html = (
+                          '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                          f'<link rel="canonical" href="{base}{dest}">'
+                          f'<script>location.replace("{dest}" + location.search + location.hash)</script>'
+                          f'<noscript><meta http-equiv="refresh" content="0; url={dest}"></noscript>'
+                          f'<title>SuRui&#39;s Blog</title></head><body><a href="{dest}">Continue</a></body></html>'
+                      )
               page.write_text(html, encoding="utf-8")
 
           calendar = site / "calendar.json"
