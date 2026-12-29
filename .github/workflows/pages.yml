@@ -1,0 +1,102 @@
+name: Publish Hexo blog to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        id: pages
+      - name: Rebase and check the exported Hexo site
+        shell: python
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          import os, re, shutil
+          from pathlib import Path
+          from urllib.parse import urlsplit, unquote
+
+          site = Path("_site")
+          shutil.copytree(".", site, ignore=shutil.ignore_patterns(".*", "_site", "CNAME"))
+          base = os.environ["SITE_URL"].rstrip("/")
+          root = urlsplit(base).path + "/"
+          pages = list(site.rglob("index.html"))
+          for page in pages:
+              html = page.read_text(encoding="utf-8")
+              # Hexo emitted origin-relative metadata and an old project path.
+              url = base + "/" + page.relative_to(site).as_posix().removesuffix("index.html")
+              html = re.sub(r'(<link rel="canonical" href|<meta property="og:url" content)="[^"]*"', rf'\1="{url}"', html)
+              html = html.replace("/RaySue.github.io/", root)
+              html = html.replace(root + "images/logo.svg", root + "images/back/logo.svg")
+              html = html.replace("/ConvNets/img3.png", "/ConvNets/Img3.png")
+              html = re.sub(r'href="' + re.escape(root) + r'([^"/]+@[^"/]+)"', r'href="mailto:\1"', html)
+              html = re.sub(r'href="[^"]+" title="Wechat ', 'title="Wechat ', html)
+              html = html.replace('href="https:github.com/tensorflow/tpu/tree/master/models/official/efficientnet."', 'href="https://github.com/tensorflow/tpu/tree/master/models/official/efficientnet"')
+
+              # The original image host now returns 403. Use the cited figures.
+              if ".sinaimg.cn/large/" in html:
+                  figures = {
+                      "8c2b2f6fjw1f9ac3snmk6j21130a7wj5.jpg": "padding_strides_transposed",
+                      "8c2b2f6fjw1f99h94gnlbg20az0aldi4.gif": "padding_strides",
+                      "8c2b2f6fjw1f99h9jeg5ig20cd0bf0v5.gif": "padding_strides_odd",
+                      "8c2b2f6fjw1f99i1rv4jog206s0770t7.gif": "no_padding_no_strides",
+                      "8c2b2f6fjw1f99j2k89hlg209k0aq41i.gif": "no_padding_no_strides_transposed",
+                      "8c2b2f6fjw1f9aba7bh2ig20az0chwjq.gif": "padding_strides_transposed",
+                  }
+                  source = "https://raw.githubusercontent.com/vdumoulin/conv_arithmetic/master/gif/"
+                  for key, name in figures.items():
+                      html = re.sub(r'http://ww\d\.sinaimg\.cn/large/' + re.escape(key), source + name + ".gif", html)
+                  cover = source + "padding_strides_transposed.gif"
+                  credit = '<small>Vincent Dumoulin &amp; Francesco Visin · <a href="https://github.com/vdumoulin/conv_arithmetic">A guide to convolution arithmetic for deep learning</a> (<a href="https://github.com/vdumoulin/conv_arithmetic/blob/master/LICENSE">MIT</a>)</small>'
+                  html = html.replace(f'<img src="{cover}">', f'<img src="{cover}" width="300" alt="Transposed convolution">{credit}')
+
+              html = html.replace('<img src="https://', '<img referrerpolicy="no-referrer" src="https://')
+              if 'class="katex"' not in html:
+                  html = re.sub(r'<link href="https://cdn\.bootcss\.com/KaTeX/[^"]+" rel="stylesheet">', '', html)
+
+              for link in re.findall(r'(?:src|href)="(/[^"]*)"', html):
+                  path = unquote(urlsplit(link).path)
+                  if not path.startswith(root):
+                      raise ValueError(f"{page}: outside site root: {link}")
+                  target = site / path[len(root):]
+                  if target.is_dir():
+                      target = target / "index.html"
+                  if not target.is_file():
+                      raise FileNotFoundError(f"{page}: {link}")
+              page.write_text(html, encoding="utf-8")
+
+          calendar = site / "calendar.json"
+          calendar.write_text(calendar.read_text().replace('"link":"/', '"link":"' + root))
+          print(f"Prepared {len(pages)} pages at {base}/")
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
